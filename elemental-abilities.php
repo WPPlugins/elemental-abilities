@@ -3,7 +3,7 @@
  * Plugin Name: Elemental Abilities
  * Plugin URI: https://webpress.agency/elemental-mcp
  * Description: REST API control plane for Elemental MCP — agent/MCP abilities (customizer, presets, slots, compose front page).
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: WebPress Agency
  * Author URI: https://webpress.agency
  * License: GPLv2 or later
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ELEMENTAL_ABILITIES_VERSION', '1.0.0' );
+define( 'ELEMENTAL_ABILITIES_VERSION', '1.0.1' );
 define( 'ELEMENTAL_ABILITIES_FILE', __FILE__ );
 define( 'ELEMENTAL_ABILITIES_PATH', plugin_dir_path( __FILE__ ) );
 
