@@ -1,0 +1,50 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "elemental-mcp/testimonials",
+	"version": "1.0.0",
+	"title": "Testimonials",
+	"category": "elemental-mcp",
+	"icon": "format-quote",
+	"description": "Pastel quote cards with colored bottom borders — Loved by builders layout.",
+	"keywords": [ "testimonials", "quotes", "reviews", "social proof" ],
+	"textdomain": "elemental-mcp",
+	"attributes": {
+		"heading": {
+			"type": "string",
+			"default": "Loved by builders"
+		},
+		"items": {
+			"type": "array",
+			"default": [
+				{
+					"quote": "Activated the theme and had a full agency homepage in minutes. The marquee alone is worth it.",
+					"name": "Andy",
+					"role": "Community lead",
+					"accent": "amber"
+				},
+				{
+					"quote": "Presets swap the whole vibe. Customizer manifest beats plugin soup every time.",
+					"name": "Damo",
+					"role": "FutureVision Labs",
+					"accent": "indigo"
+				},
+				{
+					"quote": "Finally a starter theme that respects wide AND boxed layouts. Chief approved.",
+					"name": "Kersey",
+					"role": "Co-organiser",
+					"accent": "mint"
+				}
+			]
+		}
+	},
+	"supports": {
+		"align": [ "wide", "full" ],
+		"html": false,
+		"spacing": {
+			"padding": true,
+			"margin": true
+		}
+	},
+	"render": "file:./render.php"
+}
