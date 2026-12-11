@@ -42,6 +42,51 @@ class Elemental_Abilities_REST_API {
 	}
 
 	/**
+	 * Media sideload / generate permission.
+	 *
+	 * @return bool
+	 */
+	public static function can_sideload_media() {
+		return current_user_can( 'upload_files' ) && current_user_can( 'edit_theme_options' );
+	}
+
+	/**
+	 * Compose arbitrary pages permission.
+	 *
+	 * @return bool
+	 */
+	public static function can_compose_pages() {
+		return current_user_can( 'edit_pages' );
+	}
+
+	/**
+	 * Page image list/replace permission.
+	 *
+	 * @return bool
+	 */
+	public static function can_manage_page_images() {
+		return current_user_can( 'edit_pages' );
+	}
+
+	/**
+	 * Permission helper for abilities that mirror request-aware REST checks.
+	 *
+	 * @param callable        $callback REST permission method.
+	 * @param mixed           $input    Ability input.
+	 * @return bool
+	 */
+	public static function ability_permission_from_input( $callback, $input ) {
+		$request = new WP_REST_Request();
+		if ( is_array( $input ) ) {
+			foreach ( $input as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+		}
+
+		return (bool) call_user_func( $callback, $request );
+	}
+
+	/**
 	 * Register routes.
 	 */
 	public static function register_routes() {
@@ -242,9 +287,17 @@ class Elemental_Abilities_REST_API {
 			array(
 				'methods'             => 'POST',
 				'callback'            => array( __CLASS__, 'sideload_media' ),
-				'permission_callback' => static function () {
-					return current_user_can( 'upload_files' ) && current_user_can( 'edit_theme_options' );
-				},
+				'permission_callback' => array( __CLASS__, 'can_sideload_media' ),
+			)
+		);
+
+		register_rest_route(
+			'elemental/v1',
+			'/media/generate',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'generate_image' ),
+				'permission_callback' => array( __CLASS__, 'can_sideload_media' ),
 			)
 		);
 
@@ -359,6 +412,87 @@ class Elemental_Abilities_REST_API {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Invoke a REST handler from the Abilities API (shared logic).
+	 *
+	 * @param callable        $callback Static method or callable.
+	 * @param array           $params   Request parameters for handlers that take WP_REST_Request.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public static function invoke_rest_callback( $callback, array $params = array() ) {
+		if ( is_array( $callback ) && isset( $callback[1] ) ) {
+			$ref = new ReflectionMethod( $callback[0], $callback[1] );
+			$needs_request = $ref->getNumberOfRequiredParameters() > 0;
+		} else {
+			$ref           = new ReflectionFunction( $callback );
+			$needs_request = $ref->getNumberOfRequiredParameters() > 0;
+		}
+
+		if ( $needs_request ) {
+			$request = new WP_REST_Request();
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+			$result = call_user_func( $callback, $request );
+		} else {
+			$result = call_user_func( $callback );
+		}
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		if ( $result instanceof WP_REST_Response ) {
+			return $result->get_data();
+		}
+
+		return $result;
+	}
+
+	/**
+	 * GET manifest schema (abilities + REST-aligned).
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function get_theme_schema() {
+		$check = self::require_theme();
+		if ( is_wp_error( $check ) ) {
+			return $check;
+		}
+
+		return rest_ensure_response( elemental_get_theme_manifest() );
+	}
+
+	/**
+	 * GET template parts and slots.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function list_template_parts() {
+		$check = self::require_theme();
+		if ( is_wp_error( $check ) ) {
+			return $check;
+		}
+
+		$manifest = elemental_get_theme_manifest();
+		$parts    = $manifest['templateParts'] ?? array();
+
+		if ( class_exists( 'Elemental_Slot_Resolver' ) && method_exists( 'Elemental_Slot_Resolver', 'all_template_parts' ) ) {
+			$resolved = Elemental_Slot_Resolver::all_template_parts();
+			if ( is_array( $resolved ) && ! empty( $resolved ) ) {
+				$parts = $resolved;
+			}
+		}
+
+		return rest_ensure_response(
+			array(
+				'templateParts' => $parts,
+				'slots'         => $manifest['slots'] ?? array(),
+				'runtime'       => $manifest['runtime'] ?? array(),
+			)
+		);
 	}
 
 	/**
@@ -1206,6 +1340,69 @@ class Elemental_Abilities_REST_API {
 			array_merge(
 				array( 'success' => true ),
 				$result
+			)
+		);
+	}
+
+	/**
+	 * POST /media/generate — body: { prompt, model?, aspect_ratio?, title?, alt?, filename?, upload? }
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function generate_image( WP_REST_Request $request ) {
+		$check = self::require_theme();
+		if ( is_wp_error( $check ) ) {
+			return $check;
+		}
+
+		$prompt = $request->get_param( 'prompt' );
+		if ( ! is_string( $prompt ) || '' === trim( $prompt ) ) {
+			return new WP_Error(
+				'elemental_missing_prompt',
+				__( 'Provide an image prompt.', 'elemental-abilities' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$args = array(
+			'prompt' => $prompt,
+		);
+
+		foreach ( array( 'model', 'aspect_ratio', 'title', 'alt', 'filename' ) as $key ) {
+			$value = $request->get_param( $key );
+			if ( is_string( $value ) && '' !== $value ) {
+				$args[ $key ] = $value;
+			}
+		}
+
+		$upload = $request->get_param( 'upload' );
+		if ( null !== $upload ) {
+			$args['upload'] = rest_sanitize_boolean( $upload );
+		}
+
+		if ( function_exists( 'elemental_generate_image' ) ) {
+			$result = elemental_generate_image( $args );
+		} else {
+			$result = apply_filters( 'elemental_abilities_generate_image', null, $args, $request );
+		}
+
+		if ( null === $result ) {
+			return new WP_Error(
+				'elemental_generate_image_unavailable',
+				__( 'Server-side image generation is not configured. Hook elemental_abilities_generate_image, add elemental_generate_image() in the theme, or sideload media with url/base64.', 'elemental-abilities' ),
+				array( 'status' => 501 )
+			);
+		}
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return rest_ensure_response(
+			array_merge(
+				array( 'success' => true ),
+				is_array( $result ) ? $result : array( 'result' => $result )
 			)
 		);
 	}
